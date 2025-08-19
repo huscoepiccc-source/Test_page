@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>网站收纳管理工具</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background-color: #f5f5f5;
+            display: flex;
+            height: 100vh;
+        }
+        
+        .sidebar {
+            display: flex;
+            background: #fff;
+            border-right: 1px solid #e0e0e0;
+            box-shadow: 2px 0 4px rgba(0,0,0,0.1);
+        }
+        
+        .parent-column, .child-column {
+            width: 150px;
+            background: #fafafa;
+            border-right: 1px solid #e0e0e0;
+            padding: 10px 8px;
+            overflow-y: auto;
+        }
+        
+        .child-column {
+            background: #f0f0f0;
+            opacity: 0.5;
+            transition: opacity 0.3s ease;
+        }
+        
+        .child-column.active {
+            opacity: 1;
+        }
+        
+        .column-header {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            margin-bottom: 15px;
+        }
+        
+        .add-btn, .remove-btn {
+            width: 25px;
+            height: 25px;
+            border: 1px solid #ccc;
+            background: #fff;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 16px;
+            font-weight: bold;
+            border-radius: 3px;
+            transition: background-color 0.2s;
+            user-select: none;
+        }
+        
+        .add-btn:hover, .remove-btn:hover {
+            background: #f0f0f0;
+        }
+        
+        .add-btn {
+            color: #4CAF50;
+        }
+        
+        .remove-btn {
+            color: #f44336;
+        }
+        
+        .tag {
+            position: relative;
+            background: #fff;
+            border: 1px solid #ddd;
+            padding: 8px 6px;
+            margin-bottom: 5px;
+            cursor: pointer;
+            border-radius: 4px;
+            transition: all 0.2s ease;
+            word-wrap: break-word;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            font-size: 12px;
+            line-height: 1.2;
+        }
+        
+        .tag:hover {
+            background: #f5f5f5;
+            border-color: #bbb;
+        }
+        
+        .tag.active {
+            background: #e3f2fd;
+            border-color: #2196F3;
+            color: #1976D2;
+        }
+        
+        .tag.selected {
+            background: #bbdefb;
+            border-color: #1976D2;
+        }
+        
+        .close-icon {
+            position: absolute;
+            top: 2px;
+            right: 2px;
+            width: 14px;
+            height: 14px;
+            background: #f44336;
+            color: white;
+            border-radius: 50%;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            font-size: 10px;
+            cursor: pointer;
+            line-height: 1;
+        }
+        
+        .close-icon:hover {
+            background: #d32f2f;
+        }
+        
+        .tag.show-close .close-icon {
+            display: flex;
+        }
+        
+        .tag.show-close {
+            padding-right: 20px;
+        }
+        
+        .input-field {
+            width: 100%;
+            padding: 6px;
+            border: 1px solid #2196F3;
+            border-radius: 3px;
+            font-size: 12px;
+            outline: none;
+            margin-bottom: 5px;
+        }
+        
+        .main-content {
+            flex: 1;
+            padding: 20px;
+            background: #fff;
+        }
+        
+        .page-title {
+            font-size: 24px;
+            color: #333;
+            margin-bottom: 20px;
+            border-bottom: 2px solid #e0e0e0;
+            padding-bottom: 10px;
+        }
+        
+        .dragging {
+            opacity: 0.5;
+            transform: rotate(2deg);
+        }
+        
+        .drag-over {
+            background: #e8f5e8 !important;
+            border-color: #4CAF50 !important;
+        }
+    </style>
+</head>
+<body>
+    <div class="sidebar">
+        <!-- 父级栏 -->
+        <div class="parent-column" id="parentColumn">
+            <div class="column-header">
+                <div class="add-btn" onclick="addParentTag()">+</div>
+                <div class="remove-btn" onclick="toggleRemoveMode('parent')">-</div>
+            </div>
+            <div class="tag active" data-id="default" onclick="selectParentTag(this)" ondblclick="editTag(this)">默认标签</div>
+        </div>
+        
+        <!-- 子级栏 -->
+        <div class="child-column active" id="childColumn">
+            <div class="column-header">
+                <div class="add-btn" onclick="addChildTag()">+</div>
+                <div class="remove-btn" onclick="toggleRemoveMode('child')">-</div>
+            </div>
+            <div class="tag active" data-id="default-child" onclick="selectChildTag(this)" ondblclick="editTag(this)">默认子标签</div>
+        </div>
+    </div>
+    
+    <div class="main-content">
+        <div class="page-title" id="pageTitle">默认标签 - 默认子标签</div>
+        <p>页面内容将在这里显示...</p>
+    </div>
+    <script>
+        let currentParentTag = 'default';
+        let currentChildTag = 'default-child';
+        let tagCounter = 0;
+        let removeMode = { parent: false, child: false };
+        let dragState = { element: null, startY: 0, isDragging: false };
+        
+        // 数据存储
+        let tagData = {
+            'default': {
+                name: '默认标签',
+                children: {
+                    'default-child': { name: '默认子标签' }
+                }
+            }
+        };
+        function addParentTag() {
+            const input = document.createElement('input');
+            input.className = 'input-field';
+            input.placeholder = '输入父级标签名称';
+            input.onblur = function() { cancelAddTag(this); };
+            input.onkeypress = function(e) {
+                if (e.key === 'Enter') {
+                    const name = this.value.trim();
+                    if (name) {
+                        createParentTag(name);
+                    }
+                    this.remove();
+                }
+            };
+            
+            const parentColumn = document.getElementById('parentColumn');
+            const addBtn = parentColumn.querySelector('.add-btn').parentElement;
+            parentColumn.insertBefore(input, addBtn);
+            input.focus();
+        }
+        function createParentTag(name) {
+            const tagId = 'parent-' + (++tagCounter);
+            const tag = document.createElement('div');
+            tag.className = 'tag';
+            tag.setAttribute('data-id', tagId);
+            tag.textContent = name;
+            tag.onclick = function() { selectParentTag(this); };
+            tag.ondblclick = function() { editTag(this); };
+            
+            // 添加拖拽功能
+            addDragFunctionality(tag, 'parent');
+            
+            const parentColumn = document.getElementById('parentColumn');
+            const addBtn = parentColumn.querySelector('.add-btn').parentElement;
+            parentColumn.insertBefore(tag, addBtn);
+            
+            // 存储数据
+            tagData[tagId] = { name: name, children: {} };
+        }
+        function addChildTag() {
+            if (!currentParentTag) return;
+            
+            const input = document.createElement('input');
+            input.className = 'input-field';
+            input.placeholder = '输入子级标签名称';
+            input.onblur = function() { cancelAddTag(this); };
+            input.onkeypress = function(e) {
+                if (e.key === 'Enter') {
+                    const name = this.value.trim();
+                    if (name) {
+                        createChildTag(name);
+                    }
+                    this.remove();
+                }
+            };
+            
+            const childColumn = document.getElementById('childColumn');
+            const addBtn = childColumn.querySelector('.add-btn').parentElement;
+            childColumn.insertBefore(input, addBtn);
+            input.focus();
+        }
+        function createChildTag(name) {
+            const tagId = 'child-' + (++tagCounter);
+            const tag = document.createElement('div');
+            tag.className = 'tag';
+            tag.setAttribute('data-id', tagId);
+            tag.textContent = name;
+            tag.onclick = function() { selectChildTag(this); };
+            tag.ondblclick = function() { editTag(this); };
+            
+            // 添加拖拽功能
+            addDragFunctionality(tag, 'child');
+            
+            const childColumn = document.getElementById('childColumn');
+            const addBtn = childColumn.querySelector('.add-btn').parentElement;
+            childColumn.insertBefore(tag, addBtn);
+            
+            // 存储数据
+            if (tagData[currentParentTag]) {
+                tagData[currentParentTag].children[tagId] = { name: name };
+            }
+        }
+        function selectParentTag(tag) {
+            // 移除之前的选中状态
+            document.querySelectorAll('#parentColumn .tag').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('#childColumn .tag').forEach(t => t.classList.remove('active'));
+            
+            // 选中当前标签
+            tag.classList.add('active');
+            currentParentTag = tag.getAttribute('data-id');
+            
+            // 激活子级栏并加载子标签
+            const childColumn = document.getElementById('childColumn');
+            childColumn.classList.add('active');
+            loadChildTags(currentParentTag);
+        }
+        function selectChildTag(tag) {
+            // 移除之前的选中状态
+            document.querySelectorAll('#childColumn .tag').forEach(t => t.classList.remove('active'));
+            
+            // 选中当前标签
+            tag.classList.add('active');
+            currentChildTag = tag.getAttribute('data-id');
+            
+            updatePageTitle();
+        }
+        function loadChildTags(parentId) {
+            const childColumn = document.getElementById('childColumn');
+            const existingTags = childColumn.querySelectorAll('.tag');
+            existingTags.forEach(tag => tag.remove());
+            
+            const parentData = tagData[parentId];
+            if (parentData && parentData.children) {
+                let firstChild = null;
+                for (const childId in parentData.children) {
+                    const childData = parentData.children[childId];
+                    const tag = document.createElement('div');
+                    tag.className = 'tag';
+                    tag.setAttribute('data-id', childId);
+                    tag.textContent = childData.name;
+                    tag.onclick = function() { selectChildTag(this); };
+                    tag.ondblclick = function() { editTag(this); };
+                    
+                    // 添加拖拽功能
+                    addDragFunctionality(tag, 'child');
+                    
+                    const addBtn = childColumn.querySelector('.add-btn').parentElement;
+                    childColumn.insertBefore(tag, addBtn);
+                    
+                    if (!firstChild) {
+                        firstChild = tag;
+                    }
+                }
+                
+                // 自动选择第一个子标签
+                if (firstChild) {
+                    firstChild.click();
+                }
+            }
+        }
+        function editTag(tag) {
+            const currentName = tag.textContent;
+            const input = document.createElement('input');
+            input.className = 'input-field';
+            input.value = currentName;
+            input.style.width = '100%';
+            
+            input.onblur = function() {
+                const newName = this.value.trim();
+                if (newName && newName !== currentName) {
+                    tag.textContent = newName;
+                    updateTagData(tag.getAttribute('data-id'), newName);
+                    updatePageTitle();
+                }
+                tag.style.display = 'block';
+                this.remove();
+            };
+            
+            input.onkeypress = function(e) {
+                if (e.key === 'Enter') {
+                    this.blur();
+                }
+            };
+            
+            tag.style.display = 'none';
+            tag.parentNode.insertBefore(input, tag.nextSibling);
+            input.focus();
+            input.select();
+        }
+        function updateTagData(tagId, newName) {
+            // 更新父级标签名称
+            if (tagData[tagId]) {
+                tagData[tagId].name = newName;
+            } else {
+                // 更新子级标签名称
+                for (const parentId in tagData) {
+                    if (tagData[parentId].children && tagData[parentId].children[tagId]) {
+                        tagData[parentId].children[tagId].name = newName;
+                        break;
+                    }
+                }
+            }
+        }
+        function toggleRemoveMode(type) {
+            removeMode[type] = !removeMode[type];
+            const columnId = type === 'parent' ? 'parentColumn' : 'childColumn';
+            const tags = document.querySelectorAll(`#${columnId} .tag`);
+            
+            tags.forEach(tag => {
+                if (removeMode[type]) {
+                    tag.classList.add('show-close');
+                    // 添加删除图标点击事件
+                    const closeIcon = document.createElement('div');
+                    closeIcon.className = 'close-icon';
+                    closeIcon.innerHTML = '×';
+                    closeIcon.onclick = function(e) {
+                        e.stopPropagation();
+                        removeTag(tag, type);
+                    };
+                    tag.appendChild(closeIcon);
+                } else {
+                    tag.classList.remove('show-close');
+                    const closeIcon = tag.querySelector('.close-icon');
+                    if (closeIcon) {
+                        closeIcon.remove();
+                    }
+                }
+            });
+        }
+        function removeTag(tag, type) {
+            const tagId = tag.getAttribute('data-id');
+            
+            if (type === 'parent') {
+                delete tagData[tagId];
+                if (currentParentTag === tagId) {
+                    // 如果删除的是当前选中的父标签，选择第一个可用的
+                    const remainingTags = document.querySelectorAll('#parentColumn .tag');
+                    if (remainingTags.length > 1) {
+                        for (let i = 0; i < remainingTags.length; i++) {
+                            if (remainingTags[i] !== tag) {
+                                remainingTags[i].click();
+                                break;
+                            }
+                        }
+                    }
+                }
+            } else {
+                if (tagData[currentParentTag] && tagData[currentParentTag].children) {
+                    delete tagData[currentParentTag].children[tagId];
+                }
+                if (currentChildTag === tagId) {
+                    // 如果删除的是当前选中的子标签，选择第一个可用的
+                    const remainingTags = document.querySelectorAll('#childColumn .tag');
+                    if (remainingTags.length > 1) {
+                        for (let i = 0; i < remainingTags.length; i++) {
+                            if (remainingTags[i] !== tag) {
+                                remainingTags[i].click();
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            
+            tag.remove();
+            // 关闭删除模式
+            removeMode[type] = false;
+            toggleRemoveMode(type);
+        }
+        function updatePageTitle() {
+            const parentName = tagData[currentParentTag] ? tagData[currentParentTag].name : '';
+            const childName = tagData[currentParentTag] && tagData[currentParentTag].children[currentChildTag] 
+                ? tagData[currentParentTag].children[currentChildTag].name : '';
+            
+            document.getElementById('pageTitle').textContent = `${parentName} - ${childName}`;
+        }
+        function cancelAddTag(input) {
+            setTimeout(() => {
+                if (document.activeElement !== input) {
+                    input.remove();
+                }
+            }, 100);
+        }
+        function addDragFunctionality(element, type) {
+            let longPressTimer;
+            let startY = 0;
+            let isDragging = false;
+            // 鼠标事件
+            element.addEventListener('mousedown', function(e) {
+                startY = e.clientY;
+                longPressTimer = setTimeout(() => {
+                    startDrag(element, type, e);
+                }, 500);
+            });
+            element.addEventListener('mouseup', function() {
+                clearTimeout(longPressTimer);
+                if (isDragging) {
+                    endDrag();
+                }
+            });
+            element.addEventListener('mousemove', function(e) {
+                if (isDragging) {
+                    handleDrag(e);
+                }
+            });
+            // 触摸事件
+            element.addEventListener('touchstart', function(e) {
+                startY = e.touches[0].clientY;
+                longPressTimer = setTimeout(() => {
+                    startDrag(element, type, e.touches[0]);
+                }, 500);
+            });
+            element.addEventListener('touchend', function() {
+                clearTimeout(longPressTimer);
+                if (isDragging) {
+                    endDrag();
+                }
+            });
+            element.addEventListener('touchmove', function(e) {
+                if (isDragging) {
+                    e.preventDefault();
+                    handleDrag(e.touches[0]);
+                }
+            });
+        }
+        function startDrag(element, type, event) {
+            isDragging = true;
+            dragState.element = element;
+            dragState.type = type;
+            dragState.startY = event.clientY;
+            
+            element.classList.add('dragging');
+            document.body.style.cursor = 'grabbing';
+        }
+        function handleDrag(event) {
+            if (!isDragging || !dragState.element) return;
+            
+            const deltaY = event.clientY - dragState.startY;
+            dragState.element.style.transform = `translateY(${deltaY}px)`;
+            
+            // 查找目标位置
+            const siblings = Array.from(dragState.element.parentNode.querySelectorAll('.tag'));
+            const currentIndex = siblings.indexOf(dragState.element);
+            
+            siblings.forEach((sibling, index) => {
+                if (sibling !== dragState.element) {
+                    const rect = sibling.getBoundingClientRect();
+                    const middle = rect.top + rect.height / 2;
+                    
+                    if (event.clientY < middle && index < currentIndex) {
+                        sibling.classList.add('drag-over');
+                    } else if (event.clientY > middle && index > currentIndex) {
+                        sibling.classList.add('drag-over');
+                    } else {
+                        sibling.classList.remove('drag-over');
+                    }
+                }
+            });
+        }
+        function endDrag() {
+            if (!isDragging || !dragState.element) return;
+            
+            const element = dragState.element;
+            const siblings = Array.from(element.parentNode.querySelectorAll('.tag'));
+            const targetSibling = siblings.find(s => s.classList.contains('drag-over'));
+            
+            if (targetSibling) {
+                const currentIndex = siblings.indexOf(element);
+                const targetIndex = siblings.indexOf(targetSibling);
+                
+                if (targetIndex < currentIndex) {
+                    element.parentNode.insertBefore(element, targetSibling);
+                } else {
+                    element.parentNode.insertBefore(element, targetSibling.nextSibling);
+                }
+            }
+            
+            // 清理状态
+            element.classList.remove('dragging');
+            element.style.transform = '';
+            siblings.forEach(s => s.classList.remove('drag-over'));
+            document.body.style.cursor = '';
+            
+            isDragging = false;
+            dragState.element = null;
+        }
+        // 初始化页面标题
+        updatePageTitle();
+    </script>
+</body>
+</html>
